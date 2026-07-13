@@ -20,6 +20,17 @@ export type StagingPortalProject = {
   qrData?: string;
 };
 
+export type StandardStagingProjectId = 'web' | 'desktop' | 'mobile';
+
+export type StandardStagingProjectVersions = Record<StandardStagingProjectId, { version: string; build: string }>;
+
+export type StandardStagingProjectHrefs = {
+  web: string;
+  desktop: string;
+  mobile: string;
+  mobileQrData?: string;
+};
+
 export type StagingPortalTexts = {
   languageNames: Record<string, string>;
   badge: string;
@@ -73,6 +84,39 @@ export type StagingPortalConfig = {
   projects: readonly StagingPortalProject[];
   theme?: StagingPortalTheme;
 };
+
+export function createStandardStagingProjects({
+  hrefs,
+  versions,
+}: {
+  hrefs: StandardStagingProjectHrefs;
+  versions: StandardStagingProjectVersions;
+}): readonly StagingPortalProject[] {
+  return [
+    {
+      id: 'web',
+      href: hrefs.web,
+      version: versions.web.version,
+      build: versions.web.build,
+      variant: 'primary',
+    },
+    {
+      id: 'desktop',
+      href: hrefs.desktop,
+      version: versions.desktop.version,
+      build: versions.desktop.build,
+      variant: 'secondary',
+    },
+    {
+      id: 'mobile',
+      href: hrefs.mobile,
+      qrData: hrefs.mobileQrData || hrefs.mobile,
+      version: versions.mobile.version,
+      build: versions.mobile.build,
+      variant: 'qr',
+    },
+  ];
+}
 
 const defaultTheme = {
   background: '#f7f4ec',

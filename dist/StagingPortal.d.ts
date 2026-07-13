@@ -6,6 +6,17 @@ export type StagingPortalProject = {
     variant?: 'primary' | 'secondary' | 'qr';
     qrData?: string;
 };
+export type StandardStagingProjectId = 'web' | 'desktop' | 'mobile';
+export type StandardStagingProjectVersions = Record<StandardStagingProjectId, {
+    version: string;
+    build: string;
+}>;
+export type StandardStagingProjectHrefs = {
+    web: string;
+    desktop: string;
+    mobile: string;
+    mobileQrData?: string;
+};
 export type StagingPortalTexts = {
     languageNames: Record<string, string>;
     badge: string;
@@ -54,6 +65,10 @@ export type StagingPortalConfig = {
     projects: readonly StagingPortalProject[];
     theme?: StagingPortalTheme;
 };
+export declare function createStandardStagingProjects({ hrefs, versions, }: {
+    hrefs: StandardStagingProjectHrefs;
+    versions: StandardStagingProjectVersions;
+}): readonly StagingPortalProject[];
 export declare function StagingPortal({ config }: {
     config: StagingPortalConfig;
 }): import("react/jsx-runtime").JSX.Element;

@@ -13,6 +13,16 @@ Tesseracs owns the generic staging logic:
 Child companies such as Memuli provide a small wrapper with brand text,
 organization slug, stage-specific password hashes, product links, and versions.
 
+Use `createStandardStagingProjects` for the common staging contract:
+
+- `web` opens the current web app
+- `desktop` opens the desktop installer or installer index
+- `mobile` opens the Expo/mobile entry and renders its QR code
+
+Wrappers can append extra `StagingPortalProject` cards after those standard
+entries. Memuli's logotype lab should be modeled as one of those extra cards,
+not as a separate staging portal implementation.
+
 Credential rule:
 
 - username is derived from the organization slug, for example `memuli`

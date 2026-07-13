@@ -1,6 +1,32 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useMemo, useState } from 'react';
 import { Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, } from 'react-native';
+export function createStandardStagingProjects({ hrefs, versions, }) {
+    return [
+        {
+            id: 'web',
+            href: hrefs.web,
+            version: versions.web.version,
+            build: versions.web.build,
+            variant: 'primary',
+        },
+        {
+            id: 'desktop',
+            href: hrefs.desktop,
+            version: versions.desktop.version,
+            build: versions.desktop.build,
+            variant: 'secondary',
+        },
+        {
+            id: 'mobile',
+            href: hrefs.mobile,
+            qrData: hrefs.mobileQrData || hrefs.mobile,
+            version: versions.mobile.version,
+            build: versions.mobile.build,
+            variant: 'qr',
+        },
+    ];
+}
 const defaultTheme = {
     background: '#f7f4ec',
     surface: '#ffffff',
