@@ -2,20 +2,13 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useMemo, useState } from 'react';
 import { Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, } from 'react-native';
 export function createStandardStagingProjects({ hrefs, versions, }) {
-    return [
+    const projects = [
         {
             id: 'web',
             href: hrefs.web,
             version: versions.web.version,
             build: versions.web.build,
             variant: 'primary',
-        },
-        {
-            id: 'desktop',
-            href: hrefs.desktop,
-            version: versions.desktop.version,
-            build: versions.desktop.build,
-            variant: 'secondary',
         },
         {
             id: 'mobile',
@@ -26,6 +19,56 @@ export function createStandardStagingProjects({ hrefs, versions, }) {
             variant: 'qr',
         },
     ];
+    const desktopDownloads = createDesktopInstallerDownloads(hrefs.desktopInstallers || (hrefs.desktop ? { windows: hrefs.desktop } : {}), versions.desktop);
+    if (desktopDownloads.length) {
+        projects.splice(1, 0, {
+            id: 'desktop',
+            href: desktopDownloads[0].href,
+            version: desktopDownloads[0].version,
+            build: desktopDownloads[0].build,
+            variant: 'secondary',
+            downloads: desktopDownloads,
+        });
+    }
+    if (hrefs.logotypeLab && versions.logotypeLab) {
+        projects.push({
+            id: 'logotypeLab',
+            href: hrefs.logotypeLab,
+            version: versions.logotypeLab.version,
+            build: versions.logotypeLab.build,
+            variant: 'secondary',
+        });
+    }
+    return projects;
+}
+const desktopInstallerPlatforms = [
+    { id: 'windows', label: 'Windows', packageName: 'TesseracsInstaller.exe' },
+    { id: 'linux', label: 'Linux', packageName: 'tesseracs-installer.AppImage' },
+    { id: 'macos', label: 'macOS', packageName: 'TesseracsInstaller.pkg' },
+];
+function createDesktopInstallerDownloads(installers, versions) {
+    const downloads = [];
+    for (const platform of desktopInstallerPlatforms) {
+        const input = installers[platform.id];
+        if (!input)
+            continue;
+        const installer = typeof input === 'string' ? { href: input } : input;
+        const version = versionForDesktopPlatform(versions, platform.id);
+        downloads.push({
+            id: platform.id,
+            label: installer.label || platform.label,
+            href: installer.href,
+            version: installer.version || version.version,
+            build: installer.build || version.build,
+            packageName: installer.packageName || platform.packageName,
+        });
+    }
+    return downloads;
+}
+function versionForDesktopPlatform(versions, platformId) {
+    if ('version' in versions)
+        return versions;
+    return versions[platformId] || { version: '', build: '' };
 }
 const defaultTheme = {
     background: '#f7f4ec',
@@ -99,6 +142,9 @@ function ProjectCard({ compact, onOpen, project, styles, text, }) {
     const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=12&data=${encodeURIComponent(qrData)}`;
     if (variant === 'qr') {
         return (_jsxs(View, { style: [styles.qrPanel, compact ? styles.qrPanelCompact : null], children: [_jsxs(View, { style: styles.qrCopy, children: [_jsx(Text, { style: styles.panelTitle, children: copy.title }), _jsx(VersionText, { build: project.build, version: project.version, versionText: text.version, styles: styles }), _jsx(Text, { style: styles.panelText, children: copy.text }), _jsx(Text, { selectable: true, style: [styles.codeText, compact ? styles.codeTextCompact : null], children: qrData }), _jsx(Pressable, { accessibilityRole: "link", onPress: onOpen, style: styles.secondaryButton, children: _jsx(Text, { style: styles.secondaryButtonText, children: copy.actionLabel }) })] }), _jsx(Image, { accessibilityLabel: copy.qrLabel || copy.title, source: { uri: qrUrl }, style: [styles.qr, compact ? styles.qrCompact : null] })] }));
+    }
+    if (project.downloads?.length) {
+        return (_jsxs(View, { style: styles.panel, children: [_jsx(Text, { style: styles.panelTitle, children: copy.title }), _jsx(Text, { style: styles.panelText, children: copy.text }), _jsx(View, { style: styles.downloadList, children: project.downloads.map((download) => (_jsxs(View, { style: styles.downloadRow, children: [_jsxs(View, { style: styles.downloadCopy, children: [_jsx(Text, { style: styles.downloadLabel, children: download.label }), _jsx(Text, { selectable: true, style: styles.versionText, children: text.version(download.version, download.build) }), download.packageName ? _jsx(Text, { selectable: true, style: styles.packageText, children: download.packageName }) : null] }), _jsx(Pressable, { accessibilityRole: "link", onPress: () => globalThis.location.assign(download.href), style: styles.downloadButton, children: _jsx(Text, { style: styles.downloadButtonText, children: copy.actionLabel }) })] }, download.id))) })] }));
     }
     const buttonStyle = variant === 'primary' ? styles.primaryButton : styles.secondaryButton;
     const buttonTextStyle = variant === 'primary' ? styles.primaryButtonText : styles.secondaryButtonText;
@@ -328,6 +374,49 @@ function createStyles(theme) {
             fontSize: 15,
             fontWeight: '800',
             lineHeight: 21,
+        },
+        downloadList: {
+            gap: 10,
+        },
+        downloadRow: {
+            alignItems: 'center',
+            backgroundColor: theme.inputBackground,
+            borderColor: theme.border,
+            borderRadius: 8,
+            borderWidth: 1,
+            flexDirection: 'row',
+            gap: 12,
+            justifyContent: 'space-between',
+            padding: 12,
+        },
+        downloadCopy: {
+            flex: 1,
+            gap: 4,
+            minWidth: 0,
+        },
+        downloadLabel: {
+            color: theme.text,
+            fontSize: 16,
+            fontWeight: '900',
+        },
+        packageText: {
+            color: theme.mutedText,
+            fontSize: 12,
+            fontWeight: '800',
+        },
+        downloadButton: {
+            alignItems: 'center',
+            backgroundColor: theme.secondary,
+            borderRadius: 8,
+            justifyContent: 'center',
+            minHeight: 42,
+            minWidth: 112,
+            paddingHorizontal: 12,
+        },
+        downloadButtonText: {
+            color: theme.secondaryText,
+            fontSize: 13,
+            fontWeight: '900',
         },
         versionText: {
             color: '#7f748c',

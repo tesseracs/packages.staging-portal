@@ -1,6 +1,6 @@
 {
   "name": "@tesseracs/staging-portal",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "type": "module",
   "description": "Reusable password-gated staging portal for Tesseracs companies and products.",

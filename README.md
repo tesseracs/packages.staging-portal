@@ -16,12 +16,12 @@ organization slug, stage-specific password hashes, product links, and versions.
 Use `createStandardStagingProjects` for the common staging contract:
 
 - `web` opens the current web app
-- `desktop` opens the desktop installer or installer index
+- `desktop` renders one installer panel with Windows, Linux, and macOS download rows when configured
 - `mobile` opens the Expo/mobile entry and renders its QR code
+- `logotypeLab` opens an optional logo workbench when configured
 
 Wrappers can append extra `StagingPortalProject` cards after those standard
-entries. Memuli's logotype lab should be modeled as one of those extra cards,
-not as a separate staging portal implementation.
+entries for product-specific staging tools.
 
 Credential rule:
 

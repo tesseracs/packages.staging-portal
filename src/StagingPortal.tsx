@@ -18,17 +18,48 @@ export type StagingPortalProject = {
   href: string;
   variant?: 'primary' | 'secondary' | 'qr';
   qrData?: string;
+  downloads?: readonly StagingPortalDownload[];
 };
 
-export type StandardStagingProjectId = 'web' | 'desktop' | 'mobile';
+export type StagingPortalDownload = {
+  id: string;
+  label: string;
+  href: string;
+  version: string;
+  build: string;
+  packageName?: string;
+};
 
-export type StandardStagingProjectVersions = Record<StandardStagingProjectId, { version: string; build: string }>;
+export type StandardStagingProjectId = 'web' | 'desktop' | 'mobile' | 'logotypeLab';
+
+export type StagingProjectVersion = { version: string; build: string };
+
+export type StandardStagingProjectVersions = {
+  web: StagingProjectVersion;
+  desktop: StagingProjectVersion | Partial<Record<'windows' | 'linux' | 'macos', StagingProjectVersion>>;
+  mobile: StagingProjectVersion;
+  logotypeLab?: StagingProjectVersion;
+};
 
 export type StandardStagingProjectHrefs = {
   web: string;
-  desktop: string;
+  desktop?: string;
+  desktopInstallers?: {
+    windows?: string | StandardStagingInstallerHref;
+    linux?: string | StandardStagingInstallerHref;
+    macos?: string | StandardStagingInstallerHref;
+  };
   mobile: string;
   mobileQrData?: string;
+  logotypeLab?: string;
+};
+
+export type StandardStagingInstallerHref = {
+  href: string;
+  version?: string;
+  build?: string;
+  packageName?: string;
+  label?: string;
 };
 
 export type StagingPortalTexts = {
@@ -92,20 +123,13 @@ export function createStandardStagingProjects({
   hrefs: StandardStagingProjectHrefs;
   versions: StandardStagingProjectVersions;
 }): readonly StagingPortalProject[] {
-  return [
+  const projects: StagingPortalProject[] = [
     {
       id: 'web',
       href: hrefs.web,
       version: versions.web.version,
       build: versions.web.build,
       variant: 'primary',
-    },
-    {
-      id: 'desktop',
-      href: hrefs.desktop,
-      version: versions.desktop.version,
-      build: versions.desktop.build,
-      variant: 'secondary',
     },
     {
       id: 'mobile',
@@ -116,6 +140,69 @@ export function createStandardStagingProjects({
       variant: 'qr',
     },
   ];
+
+  const desktopDownloads = createDesktopInstallerDownloads(
+    hrefs.desktopInstallers || (hrefs.desktop ? { windows: hrefs.desktop } : {}),
+    versions.desktop,
+  );
+  if (desktopDownloads.length) {
+    projects.splice(1, 0, {
+      id: 'desktop',
+      href: desktopDownloads[0].href,
+      version: desktopDownloads[0].version,
+      build: desktopDownloads[0].build,
+      variant: 'secondary',
+      downloads: desktopDownloads,
+    });
+  }
+
+  if (hrefs.logotypeLab && versions.logotypeLab) {
+    projects.push({
+      id: 'logotypeLab',
+      href: hrefs.logotypeLab,
+      version: versions.logotypeLab.version,
+      build: versions.logotypeLab.build,
+      variant: 'secondary',
+    });
+  }
+
+  return projects;
+}
+
+const desktopInstallerPlatforms = [
+  { id: 'windows', label: 'Windows', packageName: 'TesseracsInstaller.exe' },
+  { id: 'linux', label: 'Linux', packageName: 'tesseracs-installer.AppImage' },
+  { id: 'macos', label: 'macOS', packageName: 'TesseracsInstaller.pkg' },
+] as const;
+
+function createDesktopInstallerDownloads(
+  installers: NonNullable<StandardStagingProjectHrefs['desktopInstallers']>,
+  versions: StandardStagingProjectVersions['desktop'],
+): readonly StagingPortalDownload[] {
+  const downloads: StagingPortalDownload[] = [];
+  for (const platform of desktopInstallerPlatforms) {
+    const input = installers[platform.id];
+    if (!input) continue;
+    const installer = typeof input === 'string' ? { href: input } : input;
+    const version = versionForDesktopPlatform(versions, platform.id);
+    downloads.push({
+      id: platform.id,
+      label: installer.label || platform.label,
+      href: installer.href,
+      version: installer.version || version.version,
+      build: installer.build || version.build,
+      packageName: installer.packageName || platform.packageName,
+    });
+  }
+  return downloads;
+}
+
+function versionForDesktopPlatform(
+  versions: StandardStagingProjectVersions['desktop'],
+  platformId: 'windows' | 'linux' | 'macos',
+) {
+  if ('version' in versions) return versions;
+  return versions[platformId] || { version: '', build: '' };
 }
 
 const defaultTheme = {
@@ -297,6 +384,31 @@ function ProjectCard({
           </Pressable>
         </View>
         <Image accessibilityLabel={copy.qrLabel || copy.title} source={{ uri: qrUrl }} style={[styles.qr, compact ? styles.qrCompact : null]} />
+      </View>
+    );
+  }
+
+  if (project.downloads?.length) {
+    return (
+      <View style={styles.panel}>
+        <Text style={styles.panelTitle}>{copy.title}</Text>
+        <Text style={styles.panelText}>{copy.text}</Text>
+        <View style={styles.downloadList}>
+          {project.downloads.map((download) => (
+            <View key={download.id} style={styles.downloadRow}>
+              <View style={styles.downloadCopy}>
+                <Text style={styles.downloadLabel}>{download.label}</Text>
+                <Text selectable style={styles.versionText}>
+                  {text.version(download.version, download.build)}
+                </Text>
+                {download.packageName ? <Text selectable style={styles.packageText}>{download.packageName}</Text> : null}
+              </View>
+              <Pressable accessibilityRole="link" onPress={() => globalThis.location.assign(download.href)} style={styles.downloadButton}>
+                <Text style={styles.downloadButtonText}>{copy.actionLabel}</Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
       </View>
     );
   }
@@ -560,6 +672,49 @@ function createStyles(theme: Required<StagingPortalTheme>) {
       fontSize: 15,
       fontWeight: '800',
       lineHeight: 21,
+    },
+    downloadList: {
+      gap: 10,
+    },
+    downloadRow: {
+      alignItems: 'center',
+      backgroundColor: theme.inputBackground,
+      borderColor: theme.border,
+      borderRadius: 8,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 12,
+      justifyContent: 'space-between',
+      padding: 12,
+    },
+    downloadCopy: {
+      flex: 1,
+      gap: 4,
+      minWidth: 0,
+    },
+    downloadLabel: {
+      color: theme.text,
+      fontSize: 16,
+      fontWeight: '900',
+    },
+    packageText: {
+      color: theme.mutedText,
+      fontSize: 12,
+      fontWeight: '800',
+    },
+    downloadButton: {
+      alignItems: 'center',
+      backgroundColor: theme.secondary,
+      borderRadius: 8,
+      justifyContent: 'center',
+      minHeight: 42,
+      minWidth: 112,
+      paddingHorizontal: 12,
+    },
+    downloadButtonText: {
+      color: theme.secondaryText,
+      fontSize: 13,
+      fontWeight: '900',
     },
     versionText: {
       color: '#7f748c',

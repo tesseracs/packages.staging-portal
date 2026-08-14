@@ -5,17 +5,45 @@ export type StagingPortalProject = {
     href: string;
     variant?: 'primary' | 'secondary' | 'qr';
     qrData?: string;
+    downloads?: readonly StagingPortalDownload[];
 };
-export type StandardStagingProjectId = 'web' | 'desktop' | 'mobile';
-export type StandardStagingProjectVersions = Record<StandardStagingProjectId, {
+export type StagingPortalDownload = {
+    id: string;
+    label: string;
+    href: string;
     version: string;
     build: string;
-}>;
+    packageName?: string;
+};
+export type StandardStagingProjectId = 'web' | 'desktop' | 'mobile' | 'logotypeLab';
+export type StagingProjectVersion = {
+    version: string;
+    build: string;
+};
+export type StandardStagingProjectVersions = {
+    web: StagingProjectVersion;
+    desktop: StagingProjectVersion | Partial<Record<'windows' | 'linux' | 'macos', StagingProjectVersion>>;
+    mobile: StagingProjectVersion;
+    logotypeLab?: StagingProjectVersion;
+};
 export type StandardStagingProjectHrefs = {
     web: string;
-    desktop: string;
+    desktop?: string;
+    desktopInstallers?: {
+        windows?: string | StandardStagingInstallerHref;
+        linux?: string | StandardStagingInstallerHref;
+        macos?: string | StandardStagingInstallerHref;
+    };
     mobile: string;
     mobileQrData?: string;
+    logotypeLab?: string;
+};
+export type StandardStagingInstallerHref = {
+    href: string;
+    version?: string;
+    build?: string;
+    packageName?: string;
+    label?: string;
 };
 export type StagingPortalTexts = {
     languageNames: Record<string, string>;
