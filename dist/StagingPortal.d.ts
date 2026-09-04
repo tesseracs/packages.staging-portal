@@ -3,9 +3,35 @@ export type StagingPortalProject = {
     version: string;
     build: string;
     href: string;
+    actions?: readonly StagingPortalAction[];
     variant?: 'primary' | 'secondary' | 'qr';
     qrData?: string;
+    downloads?: readonly StagingPortalDownload[];
 };
+export type StagingPortalAction = {
+    label: string;
+    href: string;
+};
+export type StagingPortalDownload = {
+    id: string;
+    label: string;
+    href?: string;
+    version: string;
+    build: string;
+    packageName?: string;
+    available: boolean;
+};
+export type StagingPortalPreparedProjectAccess = {
+    href: string;
+    /** Unix epoch milliseconds. The portal refreshes shortly before this time. */
+    expiresAt?: number;
+};
+export type ValidateStagingPortalAccess = () => Promise<boolean>;
+export type AuthenticateStagingPortalAccess = (credentials: {
+    username: string;
+    password: string;
+}) => Promise<boolean>;
+export type PrepareStagingPortalProjectAccess = (project: StagingPortalProject, action?: StagingPortalAction) => Promise<StagingPortalPreparedProjectAccess | null>;
 export type StagingPortalTexts = {
     languageNames: Record<string, string>;
     badge: string;
@@ -19,6 +45,9 @@ export type StagingPortalTexts = {
     wrongCredentials: string;
     verifyError: string;
     secureUnavailable: string;
+    validatingAccess?: string;
+    preparingLaunch?: string;
+    launchError?: string;
     languageLabel: string;
     version: (version: string, build: string) => string;
     projects: Record<string, {
@@ -53,6 +82,14 @@ export type StagingPortalConfig = {
     textsByLanguage: Record<string, StagingPortalTexts>;
     projects: readonly StagingPortalProject[];
     theme?: StagingPortalTheme;
+    /** Project opened after remembered access validation or a successful login. */
+    autoOpenProjectId?: string;
+    /** Validate or refresh a server-owned browser session, normally an HttpOnly cookie. */
+    validateAccess?: ValidateStagingPortalAccess;
+    /** Authenticate without persisting credentials in browser storage. */
+    authenticateAccess?: AuthenticateStagingPortalAccess;
+    /** Mint short-lived, project-scoped launch access for links and QR codes. */
+    prepareProjectAccess?: PrepareStagingPortalProjectAccess;
 };
 export declare function StagingPortal({ config }: {
     config: StagingPortalConfig;

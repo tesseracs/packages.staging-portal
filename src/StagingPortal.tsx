@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -10,15 +10,56 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  millisecondsUntilProjectAccessRefresh,
+  resolvePreparedProjectAccess,
+  stagingPortalProjectActions,
+  validateRememberedStagingAccess,
+} from './stagingPortalLifecycle';
 
 export type StagingPortalProject = {
   id: string;
   version: string;
   build: string;
   href: string;
+  actions?: readonly StagingPortalAction[];
   variant?: 'primary' | 'secondary' | 'qr';
   qrData?: string;
+  downloads?: readonly StagingPortalDownload[];
 };
+
+export type StagingPortalAction = {
+  label: string;
+  href: string;
+};
+
+export type StagingPortalDownload = {
+  id: string;
+  label: string;
+  href?: string;
+  version: string;
+  build: string;
+  packageName?: string;
+  available: boolean;
+};
+
+export type StagingPortalPreparedProjectAccess = {
+  href: string;
+  /** Unix epoch milliseconds. The portal refreshes shortly before this time. */
+  expiresAt?: number;
+};
+
+export type ValidateStagingPortalAccess = () => Promise<boolean>;
+
+export type AuthenticateStagingPortalAccess = (credentials: {
+  username: string;
+  password: string;
+}) => Promise<boolean>;
+
+export type PrepareStagingPortalProjectAccess = (
+  project: StagingPortalProject,
+  action?: StagingPortalAction,
+) => Promise<StagingPortalPreparedProjectAccess | null>;
 
 export type StagingPortalTexts = {
   languageNames: Record<string, string>;
@@ -33,6 +74,9 @@ export type StagingPortalTexts = {
   wrongCredentials: string;
   verifyError: string;
   secureUnavailable: string;
+  validatingAccess?: string;
+  preparingLaunch?: string;
+  launchError?: string;
   languageLabel: string;
   version: (version: string, build: string) => string;
   projects: Record<
@@ -72,6 +116,14 @@ export type StagingPortalConfig = {
   textsByLanguage: Record<string, StagingPortalTexts>;
   projects: readonly StagingPortalProject[];
   theme?: StagingPortalTheme;
+  /** Project opened after remembered access validation or a successful login. */
+  autoOpenProjectId?: string;
+  /** Validate or refresh a server-owned browser session, normally an HttpOnly cookie. */
+  validateAccess?: ValidateStagingPortalAccess;
+  /** Authenticate without persisting credentials in browser storage. */
+  authenticateAccess?: AuthenticateStagingPortalAccess;
+  /** Mint short-lived, project-scoped launch access for links and QR codes. */
+  prepareProjectAccess?: PrepareStagingPortalProjectAccess;
 };
 
 const defaultTheme = {
@@ -95,43 +147,76 @@ export function StagingPortal({ config }: { config: StagingPortalConfig }) {
   const compact = width < 720;
   const [languageCode, setLanguageCode] = useState(() => readPreferredLanguageCode(config));
   const text = textsForLanguage(config, languageCode);
-  const [accessGranted, setAccessGranted] = useState(() => readStagingAccess(config));
+  const [accessState, setAccessState] = useState<'checking' | 'granted' | 'locked'>(() =>
+    config.validateAccess ? 'checking' : readStagingAccess(config) ? 'granted' : 'locked',
+  );
   const [username, setUsername] = useState(stagingUsername(config));
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const expireAccess = useCallback(() => {
+    clearStagingAccess(config);
+    setMessage(null);
+    setAccessState('locked');
+  }, [config.accessStorageKey]);
+
+  useEffect(() => {
+    if (!config.validateAccess) return;
+    let active = true;
+    clearStagingAccess(config);
+
+    void validateRememberedStagingAccess(false, config.validateAccess).then((result) => {
+      if (!active) return;
+      if (result === 'granted') {
+        setMessage(null);
+        setAccessState('granted');
+        return;
+      }
+
+      clearStagingAccess(config);
+      setMessage(result === 'failed' ? text.verifyError : null);
+      setAccessState('locked');
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [config, text.verifyError]);
+
   async function unlock() {
     if (submitting) return;
     setSubmitting(true);
 
-    let passwordHash = '';
     try {
-      passwordHash = await sha256(password);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : text.verifyError);
-      setSubmitting(false);
-      return;
-    }
+      let accepted = false;
+      if (config.authenticateAccess) {
+        accepted = await config.authenticateAccess({ username: username.trim(), password });
+      } else {
+        const passwordHash = await sha256(password);
+        accepted = username.trim().toLowerCase() === stagingUsername(config)
+          && passwordHash === stagingPasswordSha256(config);
+      }
 
-    const isUsernameValid = username.trim().toLowerCase() === stagingUsername(config);
-    const isPasswordValid = passwordHash === stagingPasswordSha256(config);
-    if (!isUsernameValid || !isPasswordValid) {
-      setMessage(text.wrongCredentials);
-      setSubmitting(false);
-      return;
-    }
+      if (!accepted) {
+        setMessage(text.wrongCredentials);
+        return;
+      }
 
-    globalThis.localStorage?.setItem(config.accessStorageKey, 'ok');
-    setAccessGranted(true);
-    setPassword('');
-    setMessage(null);
-    setSubmitting(false);
+      if (!config.authenticateAccess) globalThis.localStorage?.setItem(config.accessStorageKey, 'ok');
+      setAccessState('granted');
+      setPassword('');
+      setMessage(null);
+    } catch {
+      setMessage(text.verifyError);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
-  function openPath(path: string) {
+  const openPath = useCallback((path: string) => {
     globalThis.location.assign(path);
-  }
+  }, []);
 
   function selectLanguage(nextLanguageCode: string) {
     writePreferredLanguageCode(config, nextLanguageCode);
@@ -171,13 +256,20 @@ export function StagingPortal({ config }: { config: StagingPortalConfig }) {
             <Text style={[styles.subtitle, compact ? styles.subtitleCompact : null]}>{text.subtitle}</Text>
           </View>
 
-          {accessGranted ? (
+          {accessState === 'checking' ? (
+            <View style={styles.loginPanel}>
+              <Text style={styles.panelTitle}>{text.validatingAccess || text.checking}</Text>
+            </View>
+          ) : accessState === 'granted' ? (
             <View style={[styles.grid, compact ? styles.gridCompact : null]}>
               {config.projects.map((project) => (
                 <ProjectCard
                   compact={compact}
                   key={project.id}
-                  onOpen={() => openPath(project.href)}
+                  autoOpen={config.autoOpenProjectId === project.id}
+                  openPath={openPath}
+                  onAccessExpired={expireAccess}
+                  prepareProjectAccess={config.prepareProjectAccess}
                   project={project}
                   styles={styles}
                   text={text}
@@ -222,23 +314,99 @@ export function StagingPortal({ config }: { config: StagingPortalConfig }) {
 }
 
 function ProjectCard({
+  autoOpen,
   compact,
-  onOpen,
+  openPath,
+  onAccessExpired,
+  prepareProjectAccess,
   project,
   styles,
   text,
 }: {
+  autoOpen: boolean;
   compact: boolean;
-  onOpen: () => void;
+  openPath: (path: string) => void;
+  onAccessExpired: () => void;
+  prepareProjectAccess?: PrepareStagingPortalProjectAccess;
   project: StagingPortalProject;
   styles: ReturnType<typeof createStyles>;
   text: StagingPortalTexts;
 }) {
   const copy = text.projects[project.id];
+  const hasDownloads = Boolean(project.downloads?.length);
+  const actions = useMemo(
+    () => stagingPortalProjectActions(project, copy?.actionLabel || ''),
+    [copy?.actionLabel, project],
+  );
+  const defaultAction = actions[0];
+  const [preparedAccess, setPreparedAccess] = useState<StagingPortalPreparedProjectAccess | null>(() =>
+    prepareProjectAccess ? null : { href: project.href },
+  );
+  const [preparedAction, setPreparedAction] = useState<StagingPortalAction | undefined>();
+  const [preparing, setPreparing] = useState(Boolean(prepareProjectAccess) && !hasDownloads);
+  const [preparationFailed, setPreparationFailed] = useState(false);
+
+  const prepare = useCallback(async (openWhenReady: boolean, action?: StagingPortalAction) => {
+    if (!prepareProjectAccess) {
+      openPath(action?.href || project.href);
+      return;
+    }
+
+    setPreparing(true);
+    setPreparationFailed(false);
+    try {
+      const nextAccess = await resolvePreparedProjectAccess(project, prepareProjectAccess, action);
+      if (!nextAccess) {
+        onAccessExpired();
+        return;
+      }
+      setPreparedAccess(nextAccess);
+      setPreparedAction(action);
+      if (openWhenReady) openPath(nextAccess.href);
+    } catch {
+      setPreparationFailed(true);
+    } finally {
+      setPreparing(false);
+    }
+  }, [onAccessExpired, openPath, prepareProjectAccess, project]);
+
+  useEffect(() => {
+    if (hasDownloads || (!prepareProjectAccess && !autoOpen)) return;
+    void prepare(autoOpen, defaultAction);
+  }, [autoOpen, defaultAction, hasDownloads, prepare, prepareProjectAccess]);
+
+  useEffect(() => {
+    if (hasDownloads || !prepareProjectAccess || !preparedAccess?.expiresAt) return;
+    const timer = setTimeout(
+      () => void prepare(false, preparedAction),
+      millisecondsUntilProjectAccessRefresh(preparedAccess.expiresAt),
+    );
+    return () => clearTimeout(timer);
+  }, [hasDownloads, prepare, prepareProjectAccess, preparedAccess?.expiresAt, preparedAction]);
+
   if (!copy) return null;
   const variant = project.variant || 'secondary';
   const qrData = project.qrData || project.href;
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=12&data=${encodeURIComponent(qrData)}`;
+  const qrUrl = qrData
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=12&data=${encodeURIComponent(qrData)}`
+    : null;
+  const actionButtons = (
+    <View style={[styles.actionGrid, compact ? styles.actionGridCompact : null]}>
+      {actions.map((action) => (
+        <Pressable
+          accessibilityRole={action.href.startsWith('/') ? 'button' : 'link'}
+          disabled={preparing}
+          key={`${action.label}:${action.href}`}
+          onPress={() => void prepare(true, action)}
+          style={[variant === 'primary' ? styles.primaryButton : styles.secondaryButton, styles.projectAction, preparing ? styles.disabledButton : null]}
+        >
+          <Text style={variant === 'primary' ? styles.primaryButtonText : styles.secondaryButtonText}>
+            {preparing ? text.preparingLaunch || text.checking : action.label}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
 
   if (variant === 'qr') {
     return (
@@ -247,26 +415,50 @@ function ProjectCard({
           <Text style={styles.panelTitle}>{copy.title}</Text>
           <VersionText build={project.build} version={project.version} versionText={text.version} styles={styles} />
           <Text style={styles.panelText}>{copy.text}</Text>
-          <Text selectable style={[styles.codeText, compact ? styles.codeTextCompact : null]}>{qrData}</Text>
-          <Pressable accessibilityRole="link" onPress={onOpen} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>{copy.actionLabel}</Text>
-          </Pressable>
+          {qrData ? <Text selectable style={[styles.codeText, compact ? styles.codeTextCompact : null]}>{qrData}</Text> : null}
+          {preparationFailed ? <Text style={styles.errorText}>{text.launchError || text.verifyError}</Text> : null}
+          {actionButtons}
         </View>
-        <Image accessibilityLabel={copy.qrLabel || copy.title} source={{ uri: qrUrl }} style={[styles.qr, compact ? styles.qrCompact : null]} />
+        {qrUrl ? <Image accessibilityLabel={copy.qrLabel || copy.title} source={{ uri: qrUrl }} style={[styles.qr, compact ? styles.qrCompact : null]} /> : null}
       </View>
     );
   }
 
-  const buttonStyle = variant === 'primary' ? styles.primaryButton : styles.secondaryButton;
-  const buttonTextStyle = variant === 'primary' ? styles.primaryButtonText : styles.secondaryButtonText;
+  if (project.downloads?.length) {
+    return (
+      <View style={styles.panel}>
+        <Text style={styles.panelTitle}>{copy.title}</Text>
+        <VersionText build={project.build} version={project.version} versionText={text.version} styles={styles} />
+        <Text style={styles.panelText}>{copy.text}</Text>
+        <View style={[styles.actionGrid, compact ? styles.actionGridCompact : null]}>
+          {project.downloads.map((download) => {
+            const enabled = download.available && Boolean(download.href);
+            return (
+              <Pressable
+                accessibilityLabel={`${copy.actionLabel} ${download.label}`}
+                accessibilityRole={enabled ? 'link' : 'button'}
+                disabled={!enabled}
+                key={download.id}
+                onPress={enabled ? () => openPath(download.href as string) : undefined}
+                style={[styles.secondaryButton, styles.downloadButton, !enabled ? styles.disabledButton : null]}
+              >
+                <Text style={styles.secondaryButtonText}>{download.label}</Text>
+                {download.packageName ? <Text style={styles.downloadMeta}>{download.packageName}</Text> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.panel}>
       <Text style={styles.panelTitle}>{copy.title}</Text>
       <VersionText build={project.build} version={project.version} versionText={text.version} styles={styles} />
       <Text style={styles.panelText}>{copy.text}</Text>
-      <Pressable accessibilityRole={project.href.startsWith('/') ? 'button' : 'link'} onPress={onOpen} style={buttonStyle}>
-        <Text style={buttonTextStyle}>{copy.actionLabel}</Text>
-      </Pressable>
+      {preparationFailed ? <Text style={styles.errorText}>{text.launchError || text.verifyError}</Text> : null}
+      {actionButtons}
     </View>
   );
 }
@@ -300,6 +492,10 @@ export function hasStagingAccess(config: StagingPortalConfig) {
 
 function readStagingAccess(config: StagingPortalConfig) {
   return globalThis.localStorage?.getItem(config.accessStorageKey) === 'ok';
+}
+
+function clearStagingAccess(config: StagingPortalConfig) {
+  globalThis.localStorage?.removeItem(config.accessStorageKey);
 }
 
 export function readPreferredLanguageCode(config: StagingPortalConfig) {
@@ -516,6 +712,33 @@ function createStyles(theme: Required<StagingPortalTheme>) {
       fontSize: 15,
       fontWeight: '800',
       lineHeight: 21,
+    },
+    actionGrid: {
+      alignItems: 'stretch',
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 10,
+      width: '100%',
+    },
+    actionGridCompact: {
+      flexDirection: 'column',
+      flexWrap: 'nowrap',
+    },
+    projectAction: {
+      flexBasis: 160,
+      flexGrow: 1,
+      flexShrink: 1,
+    },
+    downloadButton: {
+      flexBasis: 150,
+      flexGrow: 1,
+      gap: 4,
+    },
+    downloadMeta: {
+      color: theme.secondaryText,
+      fontSize: 11,
+      fontWeight: '700',
+      opacity: 0.8,
     },
     versionText: {
       color: '#7f748c',
