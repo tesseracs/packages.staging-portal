@@ -10,7 +10,7 @@ Tesseracs owns the generic staging logic:
 - Expo QR/link cards
 - local unlock/language persistence
 
-Child companies such as Memuli provide a small wrapper with brand text,
+Independent products provide a small wrapper with brand text,
 organization slug, stage-specific password hashes, product links, and versions.
 
 Use `createStandardStagingProjects` for the common staging contract:
@@ -25,7 +25,7 @@ entries for product-specific staging tools.
 
 Credential rule:
 
-- username is derived from the organization slug, for example `memuli`
+- username is derived from the organization slug, for example `example-product`
 - password is selected by stage, for example `staging`, `preview`, or `production-check`
 - plaintext passwords stay outside git; wrappers commit only SHA-256 hashes
 
